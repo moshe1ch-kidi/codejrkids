@@ -89,13 +89,17 @@ export default function App() {
     trackPageVisit();
   }, []);
 
+  const [recordings, setRecordings] = useState<Record<number, string>>({});
+
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      const hasWork = scenes.some(s => 
-        (s.stacks && s.stacks.length > 0) || 
-        (s.characterStacks && Object.values(s.characterStacks).some((stList: any) => stList && stList.length > 0)) ||
-        (s.characters && s.characters.length > 1)
-      );
+      const hasWork =
+        Object.keys(recordings).length > 0 ||
+        scenes.some(s => 
+          (s.stacks && s.stacks.length > 0) || 
+          (s.characterStacks && Object.values(s.characterStacks).some((stList: any) => stList && stList.length > 0)) ||
+          (s.characters && s.characters.length > 1)
+        );
       if (hasWork) {
         e.preventDefault();
         e.returnValue = '';
@@ -103,7 +107,7 @@ export default function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [scenes]);
+  }, [scenes, recordings]);
   const [activeSceneId, setActiveSceneId] = useState('scene-1');
   const [isBackgroundGalleryOpen, setIsBackgroundGalleryOpen] = useState(false);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
@@ -482,7 +486,6 @@ export default function App() {
       }, 350);
     }
   };
-  const [recordings, setRecordings] = useState<Record<number, string>>({});
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
   const [editingBackground, setEditingBackground] = useState<{ name: string; url: string; shapes?: Shape[] } | null>(null);
   
@@ -1568,6 +1571,7 @@ export default function App() {
       format: "scratchjr-web",
       version: 1,
       scenes,
+      recordings,
       activeSceneId,
       activeCharacterId
     };
@@ -1603,6 +1607,11 @@ export default function App() {
         };
       });
       updateScenes(loadedScenes);
+      setRecordings(
+        projectData.recordings && typeof projectData.recordings === 'object'
+          ? projectData.recordings
+          : {}
+      );
       setActiveSceneId(projectData.activeSceneId || 'scene-1');
       setActiveCharacterId(projectData.activeCharacterId || 'char-1');
 
@@ -2317,8 +2326,13 @@ export default function App() {
         recordings={recordings}
         onDeleteRecording={handleDeleteRecording}
         onSave={(audioUrl) => {
-          const nextId = Object.keys(recordings).length + 1;
-          setRecordings(prev => ({ ...prev, [nextId]: audioUrl }));
+          setRecordings(prev => {
+            const existingIds = Object.keys(prev)
+              .map(k => parseInt(k, 10))
+              .filter(n => !isNaN(n));
+            const nextId = existingIds.length > 0 ? Math.max(...existingIds) + 1 : 1;
+            return { ...prev, [nextId]: audioUrl };
+          });
           setIsRecordModalOpen(false);
         }}
       />
@@ -2550,6 +2564,7 @@ export default function App() {
         onLoadLocal={() => fileInputRef.current?.click()}
         onLoadProjectData={loadProjectData}
         scenes={scenes}
+        recordings={recordings}
         activeSceneId={activeSceneId}
         activeCharacterId={activeCharacterId}
         activeProjectId={activeProjectId}
