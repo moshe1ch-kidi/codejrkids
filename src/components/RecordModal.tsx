@@ -24,7 +24,10 @@ export function RecordModal({ isOpen, onClose, onSave, recordings = {}, onDelete
   // Bars for visualizer
   const bars = Array.from({ length: 15 });
 
+  const isModalOpenRef = useRef(isOpen);
+
   useEffect(() => {
+    isModalOpenRef.current = isOpen;
     if (!isOpen) {
       setIsRecording(false);
       setIsPlaying(false);
@@ -43,7 +46,12 @@ export function RecordModal({ isOpen, onClose, onSave, recordings = {}, onDelete
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
+      let mediaRecorder: MediaRecorder;
+      try {
+        mediaRecorder = new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+      } catch {
+        mediaRecorder = new MediaRecorder(stream);
+      }
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -54,9 +62,15 @@ export function RecordModal({ isOpen, onClose, onSave, recordings = {}, onDelete
       };
 
       mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(audioBlob);
-        setAudioUrl(url);
+        const mimeType = mediaRecorder.mimeType || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (isModalOpenRef.current && typeof reader.result === 'string') {
+            setAudioUrl(reader.result);
+          }
+        };
+        reader.readAsDataURL(audioBlob);
         stream.getTracks().forEach(track => track.stop());
       };
 
