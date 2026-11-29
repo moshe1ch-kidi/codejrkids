@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from "react";
-import { X, Cloud, HardDrive, Search, Key, ChevronRight, CheckCircle, AlertCircle, Copy, Check, Lock, LogOut, User, Folder, RefreshCw, Trash2, Pencil } from "lucide-react";
+ import React, { useState, useEffect, useMemo } from "react";
+import { X, Cloud, HardDrive, Search, Key, ChevronRight, CheckCircle, AlertCircle, AlertTriangle, Copy, Check, Lock, LogOut, User, Folder, RefreshCw, Trash2, Pencil, Volume2 } from "lucide-react";
 import { saveCloudProject, getCloudProjectsByCreator, getCloudProjectByCode, authenticateCreator, deleteCloudProject, renameCloudProject, CloudProject } from "../lib/firebase";
 import { trackProjectSave } from "../lib/analytics";
+
+const MAX_CLOUD_PROJECT_BYTES = 950 * 1024; // Safe headroom under Firestore 1MB document limit
+const WARN_CLOUD_PROJECT_BYTES = 700 * 1024; // Proactive warning threshold
 
 interface ProjectStorageModalProps {
   isOpen: boolean;
@@ -11,6 +14,7 @@ interface ProjectStorageModalProps {
   onLoadLocal: () => void;
   onLoadProjectData: (projectData: any, cloudInfo?: { id: string; code: string; name: string }) => void;
   scenes: any[];
+  recordings?: Record<number, string>;
   activeSceneId: string;
   activeCharacterId: string;
   activeProjectId: string | null;
@@ -27,6 +31,7 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
   onLoadLocal,
   onLoadProjectData,
   scenes,
+  recordings = {},
   activeSceneId,
   activeCharacterId,
   activeProjectId,
@@ -187,8 +192,45 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
     onUpdateActiveProjectInfo("", "", "");
   };
 
+  const serializedProjectData = useMemo(() => {
+    const projectData = {
+      format: "scratchjr-web",
+      version: 1,
+      scenes,
+      recordings,
+      activeSceneId,
+      activeCharacterId
+    };
+    return JSON.stringify(projectData);
+  }, [scenes, recordings, activeSceneId, activeCharacterId]);
+
+  const { totalBytes, recordingsBytes, isTooLarge, isNearLimit } = useMemo(() => {
+    const encoder = new TextEncoder();
+    const total = encoder.encode(serializedProjectData).length;
+    const recSize = Object.keys(recordings).length > 0
+      ? encoder.encode(JSON.stringify(recordings)).length
+      : 0;
+    return {
+      totalBytes: total,
+      recordingsBytes: recSize,
+      isTooLarge: total > MAX_CLOUD_PROJECT_BYTES,
+      isNearLimit: total > WARN_CLOUD_PROJECT_BYTES && total <= MAX_CLOUD_PROJECT_BYTES
+    };
+  }, [serializedProjectData, recordings]);
+
+  const formatKB = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
   const handleCloudSaveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTooLarge) {
+      setAuthError(
+        recordingsBytes > 50 * 1024
+          ? `Your sound recordings are too large for cloud storage (${formatKB(totalBytes)} / ${formatKB(MAX_CLOUD_PROJECT_BYTES)} max). Please shorten or delete a recording, or save to your computer.`
+          : `Project is too large for cloud storage (${formatKB(totalBytes)} / ${formatKB(MAX_CLOUD_PROJECT_BYTES)} max). Please save to your computer instead.`
+      );
+      return;
+    }
+
     if (saveActionType === "new" && !projectName.trim()) {
       alert("Please enter a name for your project!");
       return;
@@ -196,14 +238,6 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
 
     setSaving(true);
     setAuthError("");
-
-    const projectData = {
-      format: "scratchjr-web",
-      version: 1,
-      scenes,
-      activeSceneId,
-      activeCharacterId
-    };
 
     // Determine target identifiers
     const isUpdating = saveActionType === "ask" && activeProjectId;
@@ -218,7 +252,7 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
         creatorName: loggedInCreator,
         passcode: loggedInPasscode,
         projectCode: targetCode,
-        scenesData: JSON.stringify(projectData)
+        scenesData: serializedProjectData
       });
 
       if (res.success) {
@@ -235,7 +269,12 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
       }
     } catch (err: any) {
       console.error(err);
-      setAuthError("Error saving to the cloud. Please try again.");
+      const errMsg = String(err?.message || "");
+      if (errMsg.includes("exceeds the maximum allowed size") || err?.code === "invalid-argument") {
+        setAuthError("Project size (including sound recordings) exceeds the cloud 1MB limit. Try removing some recordings or save to your computer!");
+      } else {
+        setAuthError("Error saving to the cloud. Please try again.");
+      }
     } finally {
       setSaving(false);
     }
@@ -556,6 +595,58 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
                     <div>
                       {!saveSuccess ? (
                         <div className="space-y-4">
+                          {/* Cloud Size Warning for Sound Recordings / Large Projects */}
+                          {isTooLarge && (
+                            <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-2.5 text-red-900 shadow-xs">
+                              <div className="flex items-start gap-2.5">
+                                <AlertTriangle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" />
+                                <div className="space-y-1 text-sm">
+                                  <p className="font-black text-red-800">
+                                    {recordingsBytes > 50 * 1024
+                                      ? "Sound recordings are too large for the cloud!"
+                                      : "Project is too large for cloud storage!"}
+                                  </p>
+                                  <p className="text-red-700 leading-snug">
+                                    Current project size: <strong>{formatKB(totalBytes)}</strong> (cloud max: <strong>{formatKB(MAX_CLOUD_PROJECT_BYTES)}</strong>).
+                                    {recordingsBytes > 0 && (
+                                      <> Sound recordings use <strong>{formatKB(recordingsBytes)}</strong>.</>
+                                    )}
+                                  </p>
+                                  <p className="text-red-700 leading-snug">
+                                    Delete or shorten a voice recording to save in the cloud, or save directly to your computer (no size limit).
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSaveLocal();
+                                  onClose();
+                                }}
+                                className="w-full flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-extrabold py-2.5 px-4 rounded-xl shadow-sm transition-all cursor-pointer text-sm"
+                              >
+                                <HardDrive className="w-4 h-4" />
+                                <span>Save on Computer (.sjr) Instead</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {isNearLimit && (
+                            <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3 flex items-start gap-2.5 text-amber-900 text-xs sm:text-sm">
+                              <Volume2 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                              <div>
+                                <p className="font-bold text-amber-900">
+                                  Project size is getting close to the cloud limit ({formatKB(totalBytes)} / {formatKB(MAX_CLOUD_PROJECT_BYTES)})
+                                </p>
+                                {recordingsBytes > 0 && (
+                                  <p className="text-amber-800 mt-0.5">
+                                    Voice recordings take up {formatKB(recordingsBytes)}. Keep recordings short so they fit in the cloud!
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           {saveActionType === "ask" && activeProjectId ? (
                             /* ASK USER WHETHER TO UPDATE EXISTING OR SAVE NEW */
                             <div className="space-y-4">
@@ -566,13 +657,20 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
                                 <p className="text-sm text-amber-800 mt-1">What would you like to do?</p>
                               </div>
 
+                              {authError && (
+                                <div className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-3 rounded-xl text-sm font-semibold border border-red-200">
+                                  <AlertCircle className="w-5 h-5 shrink-0" />
+                                  <span>{authError}</span>
+                                </div>
+                              )}
+
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 {/* Option A: Update existing document */}
                                 <button
                                   type="button"
                                   onClick={handleCloudSaveSubmit}
-                                  disabled={saving}
-                                  className="bg-gradient-to-r from-orange-400 to-amber-500 hover:from-orange-500 hover:to-orange-600 text-white font-black p-5 rounded-2xl shadow flex flex-col items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
+                                  disabled={saving || isTooLarge}
+                                  className="bg-gradient-to-r from-orange-400 to-amber-500 hover:from-orange-500 hover:to-orange-600 text-white font-black p-5 rounded-2xl shadow flex flex-col items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 >
                                   <RefreshCw className={`w-8 h-8 ${saving ? 'animate-spin' : ''}`} />
                                   <span className="text-lg">Update Existing</span>
@@ -629,8 +727,8 @@ export const ProjectStorageModal: React.FC<ProjectStorageModalProps> = ({
                                 </button>
                                 <button
                                   type="submit"
-                                  disabled={saving}
-                                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-extrabold py-3 px-6 rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                  disabled={saving || isTooLarge}
+                                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-extrabold py-3 px-6 rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 >
                                   {saving ? "Saving..." : "Save to Cloud ☁️"}
                                 </button>
