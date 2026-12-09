@@ -7,12 +7,18 @@ export function getAssetUrl(path: string | undefined): string {
     return path;
   }
   
-  // Remove leading slash if present
-  const cleanPath = path.startsWith('/') ? path.slice(1) : path;
+  // Remove leading slash or ./ if present to avoid ././ duplication
+  const cleanPath = path.replace(/^(?:\.\/|\/)+/, '');
   
   // import.meta.env.BASE_URL is injected by Vite at build time
   const baseUrl = (import.meta as any).env?.BASE_URL || '/';
   const prefix = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  let safePath = cleanPath;
+  try {
+    safePath = encodeURI(decodeURI(cleanPath));
+  } catch {
+    safePath = encodeURI(cleanPath);
+  }
   
-  return `${prefix}${cleanPath}`;
+  return `${prefix}${safePath}`;
 }
