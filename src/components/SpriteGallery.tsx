@@ -409,7 +409,6 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
                   <img
                     src={previewUrl}
                     alt={sprite.name}
-                    loading="lazy"
                     decoding="async"
                     onError={(e) => {
                       const img = e.currentTarget;

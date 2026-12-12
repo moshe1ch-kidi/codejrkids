@@ -276,7 +276,6 @@ export function BackgroundGallery({ isOpen, onClose, onSelect, onPaintNew, onEdi
                   <img
                     src={previewUrl}
                     alt={bg.displayName}
-                    loading="lazy"
                     decoding="async"
                     onError={(e) => {
                       const img = e.currentTarget;
