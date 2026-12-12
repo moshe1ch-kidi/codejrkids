@@ -1,7 +1,8 @@
- import React, { useState } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Search, Brush, Upload } from 'lucide-react';
+import { X, Search, Brush, Upload, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getAssetUrl } from '../utils/assets';
+import { isChromebookOrLowSpec, getThumbnailUrl } from '../utils/device';
 
 interface SpriteGalleryProps {
   isOpen: boolean;
@@ -184,8 +185,15 @@ const BUILTIN_SPRITES: SpriteItem[] = [
   { id: "Unicorn812", name: "Unicorn", file: "Unicorn812.svg" }
 ];
 
+const SPRITES_PER_PAGE_FIRST = 18;
+const SPRITES_PER_PAGE = 20;
+
 export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteGalleryProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(0);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const isLowSpec = useMemo(() => isChromebookOrLowSpec(), []);
+
   const [spritesList, setSpritesList] = useState<SpriteItem[]>(() => {
     try {
       const saved = localStorage.getItem('scratchjr_custom_sprites');
@@ -201,9 +209,42 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
 
   const [notification, setNotification] = useState<string | null>(null);
 
-  const filteredSprites = spritesList.filter(sprite => {
-    return sprite.name.toLowerCase().includes(searchQuery.toLowerCase());
-  });
+  useEffect(() => {
+    if (isOpen) {
+      setCurrentPage(0);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    gridScrollRef.current?.scrollTo({ top: 0 });
+  }, [currentPage]);
+
+  const filteredSprites = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return spritesList;
+    return spritesList.filter(sprite => sprite.name.toLowerCase().includes(q));
+  }, [spritesList, searchQuery]);
+
+  const totalPages = useMemo(() => {
+    if (!isLowSpec) return 1;
+    if (filteredSprites.length <= SPRITES_PER_PAGE_FIRST) return 1;
+    return 1 + Math.ceil((filteredSprites.length - SPRITES_PER_PAGE_FIRST) / SPRITES_PER_PAGE);
+  }, [filteredSprites.length, isLowSpec]);
+
+  const safePage = Math.min(currentPage, Math.max(0, totalPages - 1));
+
+  const visibleSprites = useMemo(() => {
+    if (!isLowSpec) return filteredSprites;
+    if (safePage === 0) {
+      return filteredSprites.slice(0, SPRITES_PER_PAGE_FIRST);
+    }
+    const start = SPRITES_PER_PAGE_FIRST + (safePage - 1) * SPRITES_PER_PAGE;
+    return filteredSprites.slice(start, start + SPRITES_PER_PAGE);
+  }, [filteredSprites, isLowSpec, safePage]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -212,7 +253,6 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
     const existingNames = new Set(spritesList.map(s => s.name.trim().toLowerCase()));
     let addedCount = 0;
     let skippedCount = 0;
-    const newItems: SpriteItem[] = [];
 
     const filePromises = files.map((file: File) => {
       return new Promise<{ name: string; dataUrl: string; skipped: boolean }>((resolve) => {
@@ -276,57 +316,42 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
 
   if (!isOpen) return null;
 
-  return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+  const modalBody = (
+    <>
+      {/* Header */}
+      <div className="p-5 sm:p-6 bg-gradient-to-r from-orange-50 to-amber-50 border-b border-slate-100 flex justify-between items-center shrink-0">
+        <div>
+          <h2 className="text-2xl font-extrabold text-slate-800">Choose a new character</h2>
+          <p className="text-slate-500 text-sm mt-1">Choose a character from the gallery, upload your own, or paint one!</p>
+        </div>
+        <button
           onClick={onClose}
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm"
-        />
-
-        {/* Modal Container */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.9, y: 20 }}
-          className="relative bg-white w-full max-w-4xl h-[80vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-100 z-10"
+          className="p-2 rounded-full bg-white hover:bg-slate-100 transition-colors shadow-sm text-slate-500 hover:text-slate-800"
         >
-          {/* Header */}
-          <div className="p-6 bg-gradient-to-r from-orange-50 to-amber-50 border-b border-slate-100 flex justify-between items-center">
-            <div>
-              <h2 className="text-2xl font-extrabold text-slate-800">Choose a new character</h2>
-              <p className="text-slate-500 text-sm mt-1">Choose a character from the gallery, upload your own, or paint one!</p>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-full bg-white hover:bg-slate-100 transition-colors shadow-sm text-slate-500 hover:text-slate-800"
-            >
-              <X className="w-6 h-6" />
-            </button>
-          </div>
+          <X className="w-6 h-6" />
+        </button>
+      </div>
 
-          {/* Search bar */}
-          <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-              <input
-                type="text"
-                placeholder="Search character... (e.g., Cat, Balloon, Car)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-white border-2 border-slate-200 rounded-2xl focus:border-orange-400 focus:outline-none transition-colors text-slate-700 font-medium"
-              />
-            </div>
-          </div>
+      {/* Search bar */}
+      <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3 shrink-0">
+        <div className="relative flex-1">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
+          <input
+            type="text"
+            placeholder="Search character... (e.g., Cat, Balloon, Car)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-12 pr-4 py-3 bg-white border-2 border-slate-200 rounded-2xl focus:border-orange-400 focus:outline-none transition-colors text-slate-700 font-medium"
+          />
+        </div>
+      </div>
 
-          {/* Sprites Grid */}
-          <div className="flex-1 overflow-y-auto p-6 bg-slate-50/30">
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
-              {/* Upload character card */}
+      {/* Sprites Grid */}
+      <div ref={gridScrollRef} className="flex-1 overflow-y-auto p-6 bg-slate-50/30">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+          {/* Upload & Paint cards shown on first page (or always when not paginated) */}
+          {(!isLowSpec || safePage === 0) && (
+            <>
               <label className="cursor-pointer">
                 <input
                   type="file"
@@ -335,11 +360,7 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
                   className="hidden"
                   onChange={handleFileUpload}
                 />
-                <motion.div
-                  whileHover={{ scale: 1.05, y: -4 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="bg-gradient-to-br from-indigo-50 to-blue-50 border-2 border-dashed border-indigo-300 hover:border-indigo-400 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-all h-36 relative group"
-                >
+                <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border-2 border-dashed border-indigo-300 hover:border-indigo-400 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-colors h-36 relative group">
                   <div className="w-20 h-20 flex items-center justify-center bg-white rounded-2xl group-hover:bg-indigo-100/40 transition-colors shadow-inner">
                     <div className="w-12 h-12 bg-indigo-400 rounded-full flex items-center justify-center shadow-md">
                       <Upload className="w-6 h-6 text-white stroke-[2.5]" />
@@ -348,20 +369,17 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
                   <span className="text-indigo-700 font-extrabold text-sm tracking-tight truncate max-w-full">
                     Upload Character
                   </span>
-                </motion.div>
+                </div>
               </label>
 
-              {/* Create new character card */}
-              <motion.div
-                whileHover={{ scale: 1.05, y: -4 }}
-                whileTap={{ scale: 0.98 }}
+              <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onPaintNew();
                 }}
-                className="cursor-pointer bg-gradient-to-br from-orange-50 to-amber-50 border-2 border-dashed border-orange-300 hover:border-orange-400 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-all h-36 relative group"
+                className="cursor-pointer bg-gradient-to-br from-orange-50 to-amber-50 border-2 border-dashed border-orange-300 hover:border-orange-400 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-colors h-36 relative group text-center"
               >
-                <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-b from-orange-50/0 to-orange-50/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-3xl pointer-events-none" />
                 <div className="w-20 h-20 flex items-center justify-center bg-white rounded-2xl group-hover:bg-orange-100/40 transition-colors shadow-inner">
                   <div className="w-12 h-12 bg-orange-400 rounded-full flex items-center justify-center shadow-md">
                     <Brush className="w-6 h-6 text-white stroke-[2.5]" />
@@ -370,49 +388,120 @@ export function SpriteGallery({ isOpen, onClose, onSelect, onPaintNew }: SpriteG
                 <span className="text-orange-700 font-extrabold text-sm tracking-tight truncate max-w-full">
                   Create new character
                 </span>
-              </motion.div>
+              </button>
+            </>
+          )}
 
-              {filteredSprites.map((sprite) => {
-                const spriteUrl = sprite.url || getAssetUrl(`/sprites/${sprite.file}`);
-                return (
-                  <motion.div
-                    key={sprite.id}
-                    whileHover={{ scale: 1.05, y: -4 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => onSelect({ name: sprite.name, url: spriteUrl })}
-                    className="cursor-pointer bg-white border-2 border-slate-100 hover:border-orange-300 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-all h-36 relative group"
-                  >
-                    <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-b from-orange-50/0 to-orange-50/20 opacity-0 group-hover:opacity-100 transition-opacity rounded-3xl pointer-events-none" />
-                    <div className="w-20 h-20 flex items-center justify-center p-1 bg-slate-50 rounded-2xl group-hover:bg-orange-50/50 transition-colors">
-                      <img
-                        src={spriteUrl}
-                        alt={sprite.name}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-contain pointer-events-none select-none drop-shadow-sm"
-                      />
-                    </div>
-                    <span className="text-slate-700 font-bold text-sm tracking-tight truncate max-w-full">
-                      {sprite.name}
-                    </span>
-                  </motion.div>
-                );
-              })}
-            </div>
+          {visibleSprites.map((sprite) => {
+            const fullSpriteUrl = sprite.url || getAssetUrl(`/sprites/${sprite.file}`);
+            const previewUrl = sprite.file
+              ? getAssetUrl(getThumbnailUrl(sprite.file, 'sprites'))
+              : fullSpriteUrl;
 
-            {notification && (
-              <div className="mt-4 p-3 bg-amber-100 border border-amber-300 rounded-2xl text-amber-900 font-bold text-sm text-center">
-                {notification}
-              </div>
-            )}
+            return (
+              <button
+                key={sprite.id}
+                type="button"
+                onClick={() => onSelect({ name: sprite.name, url: fullSpriteUrl })}
+                className="cursor-pointer bg-white border-2 border-slate-100 hover:border-orange-300 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:shadow-md transition-colors h-36 relative group text-center"
+              >
+                <div className="w-20 h-20 flex items-center justify-center p-1 bg-slate-50 rounded-2xl group-hover:bg-orange-50/50 transition-colors">
+                  <img
+                    src={previewUrl}
+                    alt={sprite.name}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (img.dataset.fallbackApplied) return;
+                      img.dataset.fallbackApplied = '1';
+                      img.src = fullSpriteUrl;
+                    }}
+                    className="w-full h-full object-contain pointer-events-none select-none"
+                  />
+                </div>
+                <span className="text-slate-700 font-bold text-sm tracking-tight truncate max-w-full">
+                  {sprite.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-            {filteredSprites.length === 0 && searchQuery !== '' && (
-              <div className="flex flex-col items-center justify-center h-48 text-slate-400 gap-2 mt-4">
-                <Search className="w-10 h-10 opacity-30" />
-                <span className="text-sm font-medium">No characters found matching your search</span>
-              </div>
-            )}
+        {notification && (
+          <div className="mt-4 p-3 bg-amber-100 border border-amber-300 rounded-2xl text-amber-900 font-bold text-sm text-center">
+            {notification}
           </div>
+        )}
+
+        {filteredSprites.length === 0 && searchQuery !== '' && (
+          <div className="flex flex-col items-center justify-center h-48 text-slate-400 gap-2 mt-4">
+            <Search className="w-10 h-10 opacity-30" />
+            <span className="text-sm font-medium">No characters found matching your search</span>
+          </div>
+        )}
+      </div>
+
+      {/* Pagination Bar (Chromebook / Low-Memory mode) */}
+      {isLowSpec && totalPages > 1 && (
+        <div className="px-6 py-3 border-t border-slate-100 bg-white flex items-center justify-between gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
+            disabled={safePage === 0}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-orange-100 text-slate-700 font-bold text-sm disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Previous
+          </button>
+          <span className="text-sm font-bold text-slate-600">
+            Page {safePage + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
+            disabled={safePage >= totalPages - 1}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-orange-100 text-slate-700 font-bold text-sm disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          >
+            Next
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  if (isLowSpec) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          onClick={onClose}
+          className="fixed inset-0 bg-slate-900/60"
+        />
+        <div className="relative bg-white w-full max-w-4xl h-[80vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-100 z-10">
+          {modalBody}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm"
+        />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.9, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.9, y: 20 }}
+          className="relative bg-white w-full max-w-4xl h-[80vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-100 z-10"
+        >
+          {modalBody}
         </motion.div>
       </div>
     </AnimatePresence>
