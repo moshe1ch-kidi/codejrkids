@@ -722,17 +722,21 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({ onRefres
             )}
           </div>
 
-          {/* 7-Days Activity Breakdown */}
+          {/* 30-Days Activity Breakdown */}
           <div className="bg-gray-50/90 rounded-xl p-3.5 border border-gray-200">
-            <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
               <h4 className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                <span>Last 7 Days Activity</span>
+                <span>Last 30 Days Activity</span>
               </h4>
-              <span className="text-[10px] text-gray-500 font-medium">Visits & Executions</span>
+              <div className="flex items-center gap-2 text-[10px] text-gray-600 font-medium">
+                <span className="px-2 py-0.5 bg-white border border-gray-200 rounded-md">
+                  30d Total: <strong className="text-gray-900">{data.recentDays.reduce((s, d) => s + d.visits, 0).toLocaleString()}</strong> visits · <strong className="text-amber-700">{data.recentDays.reduce((s, d) => s + d.runs, 0).toLocaleString()}</strong> runs
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {data.recentDays.map((day) => {
                 const isToday = day.date === todayStr;
                 const percentage = Math.min(100, Math.round((day.visits / maxVisitsInRecentDays) * 100));
