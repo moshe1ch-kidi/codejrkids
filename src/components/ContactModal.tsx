@@ -1,6 +1,6 @@
- import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { MessageSquarePlus, Send, X, CheckCircle, RefreshCw, Trash2, Mail, User, ShieldCheck, MessageSquare, Lock, KeyRound, LogOut, Settings, Copy, Check, BarChart3, AlertTriangle } from "lucide-react";
-import { sendContactMessage, fetchContactMessages, deleteContactMessage, deleteContactMessagesBatch, ContactMessage } from "../lib/firebase";
+import { sendContactMessage, fetchContactMessages, deleteContactMessagesBatch, ContactMessage } from "../lib/firebase";
 import { AnalyticsDashboard } from "./AnalyticsDashboard";
 import { getAssetUrl } from "../utils/assets";
 
@@ -60,6 +60,8 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [bulkDeleteFeedback, setBulkDeleteFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [confirmSingleId, setConfirmSingleId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen && activeTab === "admin" && isAdminUnlocked) {
@@ -122,11 +124,34 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
     const idsToDelete = [...selectedIds];
     if (idsToDelete.length === 0) return;
     setIsBulkDeleting(true);
+    setBulkDeleteFeedback(null);
     try {
-      await deleteContactMessagesBatch(idsToDelete);
-      setSelectedIds(new Set());
+      const result = await deleteContactMessagesBatch(idsToDelete);
+      const deletedSet = new Set(result.deletedIds);
+      if (deletedSet.size > 0) {
+        setMessagesList(prev => prev.filter(m => !m.id || !deletedSet.has(m.id)));
+        setSelectedIds(prev => new Set([...prev].filter(id => !deletedSet.has(id))));
+      }
       setConfirmBulkDelete(false);
+
+      if (result.failedCount > 0) {
+        setBulkDeleteFeedback({
+          type: "error",
+          text: result.error || `Deleted ${deletedSet.size} message(s), failed to delete ${result.failedCount}.`
+        });
+      } else {
+        setBulkDeleteFeedback({
+          type: "success",
+          text: `Deleted ${deletedSet.size} ${deletedSet.size === 1 ? "message" : "messages"} successfully.`
+        });
+        setTimeout(() => setBulkDeleteFeedback(null), 4000);
+      }
       await loadMessages();
+    } catch (err: any) {
+      setBulkDeleteFeedback({
+        type: "error",
+        text: err?.message || "Failed to delete selected messages."
+      });
     } finally {
       setIsBulkDeleting(false);
     }
@@ -202,9 +227,22 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
 
   const handleDelete = async (id?: string) => {
     if (!id) return;
-    if (window.confirm("Are you sure you want to delete this message?")) {
-      await deleteContactMessage(id);
-      loadMessages();
+    if (confirmSingleId !== id) {
+      setConfirmSingleId(id);
+      return;
+    }
+    setConfirmSingleId(null);
+    const result = await deleteContactMessagesBatch([id]);
+    if (result.deletedIds.length > 0) {
+      setMessagesList(prev => prev.filter(m => m.id !== id));
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+    if (result.failedCount > 0 && result.error) {
+      setBulkDeleteFeedback({ type: "error", text: result.error });
     }
   };
 
@@ -600,6 +638,25 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                         </div>
                       </div>
 
+                      {bulkDeleteFeedback && (
+                        <div
+                          className={`p-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                            bulkDeleteFeedback.type === "error"
+                              ? "bg-red-50 border-red-200 text-red-800"
+                              : "bg-green-50 border-green-200 text-green-800"
+                          }`}
+                        >
+                          <span>{bulkDeleteFeedback.text}</span>
+                          <button
+                            type="button"
+                            onClick={() => setBulkDeleteFeedback(null)}
+                            className="p-0.5 hover:opacity-70 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
                       {confirmBulkDelete && selectedIds.size > 0 && (
                         <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 flex-wrap animate-in fade-in">
                           <div className="flex items-center gap-2 text-xs text-red-900">
@@ -712,13 +769,33 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                       ? new Date(msg.createdAt.seconds * 1000).toLocaleString("en-US")
                                       : "Just now"}
                                   </span>
-                                  <button
-                                    onClick={() => handleDelete(msg.id)}
-                                    className="text-red-500 hover:text-red-700 p-1 rounded transition-colors cursor-pointer"
-                                    title="Delete message"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  {confirmSingleId === msg.id ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmSingleId(null)}
+                                        className="px-1.5 py-0.5 rounded bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDelete(msg.id)}
+                                        className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer"
+                                      >
+                                        Delete
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(msg.id)}
+                                      className="text-red-500 hover:text-red-700 p-1 rounded transition-colors cursor-pointer"
+                                      title="Delete message"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             );
