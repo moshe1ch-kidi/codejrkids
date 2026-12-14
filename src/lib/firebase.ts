@@ -235,18 +235,28 @@ export async function fetchContactMessages(): Promise<ContactMessage[]> {
     const colRef = collection(db, "contact_messages");
     const q = query(colRef, orderBy("createdAt", "desc"));
     const snapshot = await getDocs(q);
-    const firestoreMessages = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
+    const firestoreMessages = snapshot.docs.map(docSnap => ({
+      id: docSnap.id,
+      ...docSnap.data(),
       isLocalFallback: false
     })) as ContactMessage[];
 
-    // Merge without duplicates
-    const combined = [...localMessages];
-    for (const fm of firestoreMessages) {
-      if (!combined.some(m => m.id === fm.id || (m.contact === fm.contact && m.message === fm.message))) {
-        combined.push(fm);
+    // Prefer real Firestore docs over duplicate local fallback entries so deletions stick
+    const combined: ContactMessage[] = [...firestoreMessages];
+    const remainingLocal: ContactMessage[] = [];
+    for (const lm of localMessages) {
+      const hasRemoteMatch = firestoreMessages.some(
+        fm => fm.id === lm.id || (fm.contact === lm.contact && fm.message === lm.message)
+      );
+      if (!hasRemoteMatch) {
+        remainingLocal.push(lm);
+        combined.unshift(lm);
       }
+    }
+    if (remainingLocal.length !== localMessages.length) {
+      try {
+        localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(remainingLocal));
+      } catch {}
     }
     return combined;
   } catch (error) {
@@ -258,27 +268,15 @@ export async function fetchContactMessages(): Promise<ContactMessage[]> {
 }
 
 export async function deleteContactMessage(id: string) {
-  // Delete from local store if local
-  try {
-    const local = getLocalMessages().filter(m => m.id !== id);
-    localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(local));
-  } catch {}
-
-  if (getFirestoreQuotaExceeded() || id.startsWith("local_")) {
-    return;
-  }
-  try {
-    const docRef = doc(db, "contact_messages", id);
-    await deleteDoc(docRef);
-  } catch (error) {
-    if (isQuotaExceededError(error)) {
-      setFirestoreQuotaExceeded(true);
-    }
-  }
+  await deleteContactMessagesBatch([id]);
 }
 
-export async function deleteContactMessagesBatch(ids: string[]) {
-  if (!ids || ids.length === 0) return;
+export async function deleteContactMessagesBatch(
+  ids: string[]
+): Promise<{ deletedIds: string[]; failedCount: number; error?: string }> {
+  if (!ids || ids.length === 0) {
+    return { deletedIds: [], failedCount: 0 };
+  }
 
   const idSet = new Set(ids);
   try {
@@ -286,27 +284,71 @@ export async function deleteContactMessagesBatch(ids: string[]) {
     localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(local));
   } catch {}
 
-  if (getFirestoreQuotaExceeded()) {
-    return;
+  const localOnlyIds = ids.filter(id => id.startsWith("local_"));
+  const remoteIds = ids.filter(id => !id.startsWith("local_"));
+  if (remoteIds.length === 0) {
+    return { deletedIds: localOnlyIds, failedCount: 0 };
   }
 
-  const remoteIds = ids.filter(id => !id.startsWith("local_"));
-  if (remoteIds.length === 0) return;
-
+  // Ensure Firestore network is active for an explicit Admin delete action
   try {
-    for (let i = 0; i < remoteIds.length; i += 400) {
-      const chunk = remoteIds.slice(i, i + 400);
+    await enableNetwork(db);
+  } catch {}
+
+  const deletedRemoteIds: string[] = [];
+  let failedCount = 0;
+  let lastError: string | undefined;
+
+  for (let i = 0; i < remoteIds.length; i += 100) {
+    const chunk = remoteIds.slice(i, i + 100);
+    try {
       const batch = writeBatch(db);
       for (const id of chunk) {
         batch.delete(doc(db, "contact_messages", id));
       }
-      await batch.commit();
-    }
-  } catch (error) {
-    if (isQuotaExceededError(error)) {
-      setFirestoreQuotaExceeded(true);
+      await Promise.race([
+        batch.commit(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("DELETE_TIMEOUT")), 10000))
+      ]);
+      deletedRemoteIds.push(...chunk);
+    } catch (batchErr: any) {
+      if (isQuotaExceededError(batchErr)) {
+        setFirestoreQuotaExceeded(true);
+        failedCount += chunk.length;
+        lastError = "מכסת הכתיבה היומית ב-Firestore מוצתה להיום. לא ניתן למחוק הודעות מהענן עד לאיפוס המכסה.";
+        continue;
+      }
+
+      // Fallback: delete each document individually so one bad doc won't block the rest
+      const results = await Promise.allSettled(
+        chunk.map(async (id) => {
+          await deleteDoc(doc(db, "contact_messages", id));
+          return id;
+        })
+      );
+      for (const res of results) {
+        if (res.status === "fulfilled") {
+          deletedRemoteIds.push(res.value);
+        } else {
+          failedCount++;
+          lastError = res.reason?.message || String(res.reason || "Delete failed");
+          if (isQuotaExceededError(res.reason)) {
+            setFirestoreQuotaExceeded(true);
+          }
+        }
+      }
     }
   }
+
+  if (deletedRemoteIds.length > 0 && failedCount === 0) {
+    setFirestoreQuotaExceeded(false);
+  }
+
+  return {
+    deletedIds: [...localOnlyIds, ...deletedRemoteIds],
+    failedCount,
+    error: lastError
+  };
 }
 
 // Tutorial Videos Persistence
