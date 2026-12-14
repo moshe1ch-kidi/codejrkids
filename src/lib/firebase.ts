@@ -1,4 +1,4 @@
-import { initializeApp, getApps } from "firebase/app";
+ import { initializeApp, getApps } from "firebase/app";
 import { 
   getFirestore, 
   collection, 
@@ -16,7 +16,8 @@ import {
   limit,
   updateDoc,
   setDoc,
-  getDoc
+  getDoc,
+  writeBatch
 } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
@@ -269,6 +270,38 @@ export async function deleteContactMessage(id: string) {
   try {
     const docRef = doc(db, "contact_messages", id);
     await deleteDoc(docRef);
+  } catch (error) {
+    if (isQuotaExceededError(error)) {
+      setFirestoreQuotaExceeded(true);
+    }
+  }
+}
+
+export async function deleteContactMessagesBatch(ids: string[]) {
+  if (!ids || ids.length === 0) return;
+
+  const idSet = new Set(ids);
+  try {
+    const local = getLocalMessages().filter(m => !m.id || !idSet.has(m.id));
+    localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(local));
+  } catch {}
+
+  if (getFirestoreQuotaExceeded()) {
+    return;
+  }
+
+  const remoteIds = ids.filter(id => !id.startsWith("local_"));
+  if (remoteIds.length === 0) return;
+
+  try {
+    for (let i = 0; i < remoteIds.length; i += 400) {
+      const chunk = remoteIds.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, "contact_messages", id));
+      }
+      await batch.commit();
+    }
   } catch (error) {
     if (isQuotaExceededError(error)) {
       setFirestoreQuotaExceeded(true);
