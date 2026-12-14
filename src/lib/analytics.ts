@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, increment, serverTimestamp, onSnapshot } from "firebase/firestore";
+ import { doc, getDoc, setDoc, increment, serverTimestamp, onSnapshot } from "firebase/firestore";
 import { db, getFirestoreQuotaExceeded, setFirestoreQuotaExceeded, isQuotaExceededError } from "./firebase";
 
 export interface AnalyticsSummary {
@@ -449,11 +449,11 @@ export async function fetchAnalyticsData(): Promise<AnalyticsDashboardData> {
     }
   }
 
-  // Fetch last 7 days
+  // Fetch last 30 days
   const recentDays: DailyStats[] = [];
   const dayPromises = [];
 
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 30; i++) {
     const dayStr = getTodayDateString(i);
     const dayRef = doc(db, "site_analytics", `daily_${dayStr}`);
     dayPromises.push(
