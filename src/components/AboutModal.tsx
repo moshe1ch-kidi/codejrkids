@@ -1,5 +1,5 @@
- import React, { useEffect } from "react";
-import { X, ExternalLink, Heart, Sparkles, ShieldCheck, GraduationCap, Building2 } from "lucide-react";
+import React, { useEffect } from "react";
+import { X, ExternalLink, Heart, Sparkles, ShieldCheck, GraduationCap, Building2, Code2, Scale, Mail } from "lucide-react";
 
 interface AboutModalProps {
   isOpen: boolean;
@@ -76,6 +76,59 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             <p className="text-xs sm:text-sm text-amber-900 leading-relaxed font-normal">
               CodeJr is built with profound appreciation for the pioneer research behind ScratchJr. By offering visual, block-based storytelling and interactive animations, our mission aligns with making foundational programming accessible, intuitive, and engaging for learners everywhere.
             </p>
+          </div>
+
+          {/* Developer & License */}
+          <div className="bg-white border border-amber-200 rounded-2xl p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <Code2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                    Developed by
+                  </div>
+                  <div className="text-sm font-extrabold text-gray-900">
+                    Moshe Chimovich — CodeJR
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <a
+                  href="mailto:scratchjredu@gmail.com"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-orange-50 border border-amber-200 text-xs font-bold text-amber-900 hover:text-orange-700 transition-colors select-text"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>scratchjredu@gmail.com</span>
+                </a>
+                <a
+                  href="https://moshe310.wixsite.com/codejrenglish"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-orange-50 border border-amber-200 text-xs font-bold text-amber-900 hover:text-orange-700 transition-colors"
+                >
+                  <span>CodeJR Website</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-amber-100 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-gray-800">
+                  <Scale className="w-3.5 h-3.5 text-amber-600" />
+                  <span>License & Terms of Use</span>
+                </div>
+                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  Free for Educational Use
+                </span>
+              </div>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                © 2026 Moshe Chimovich — CodeJR. All rights reserved. This app is provided free of charge for educational and personal use. Copying, redistribution, or commercial use without prior permission is prohibited.
+              </p>
+            </div>
           </div>
 
           {/* Official Academic & Project Links */}
